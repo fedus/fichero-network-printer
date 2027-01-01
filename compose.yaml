@@ -1,22 +1,54 @@
+# Two containers, so that the one which devices in the network can reach has no access to Bluetooth, nor to this machine.
+# They share nothing but a socket.
+
+x-locked-down: &locked-down
+  # "nobody". With rootless Docker, put FICHERO_USER=0:0 in a file named .env: there, 0 is your own user and not root.
+  user: ${FICHERO_USER:-65534:65534}
+  restart: unless-stopped
+  init: true
+  read_only: true
+  cap_drop: [ALL]
+  pids_limit: 100
+
 services:
-  fichero:
+  bluetooth:
+    <<: *locked-down
     build: .
-    image: fichero-network-printer
-    # "nobody". With rootless Docker, put FICHERO_USER=0:0 in a file named .env: there, 0 is your own user and not root.
-    user: ${FICHERO_USER:-65534:65534}
+    image: fichero-bluetooth
+    command: serve /run/fichero/socket
     environment:
       DBUS_SYSTEM_BUS_ADDRESS: unix:path=/run/dbus/system_bus_socket
     volumes:
-      # Gives access to the Bluetooth service of the host. The container itself doesn't touch the hardware.
+      # The Bluetooth service of the host prints, and its Avahi service announces the printer.
       - /run/dbus:/run/dbus:ro
-    # It needs nothing else: no network, no root, no capabilities, nothing to write.
+      - socket:/run/fichero
     network_mode: none
-    read_only: true
-    cap_drop: [ALL]
     security_opt:
       - no-new-privileges:true
       # Only if it says "This machine doesn't let the container use Bluetooth":
       # - apparmor=unconfined # Ubuntu
       # - label=disable # Fedora and others with SELinux
-    pids_limit: 50
-    mem_limit: 256m
+    mem_limit: 512m
+
+  network:
+    <<: *locked-down
+    build: network
+    image: fichero-network
+    user: 65534:65534 # also with rootless Docker, as it doesn't need anything from the host
+    hostname: fichero # the identity of the printer depends on it
+    environment:
+      FICHERO_NAME: ${FICHERO_NAME:-Fichero A4}
+      FICHERO_PAPER: ${FICHERO_PAPER:-roll} # roll, sheet or tattoo, unless the print dialog says otherwise
+      FICHERO_DARKNESS: ${FICHERO_DARKNESS:-2} # 0 to 4
+    ports:
+      - "8631:8631"
+    volumes:
+      - socket:/run/fichero
+    tmpfs:
+      - /tmp:mode=1777,size=256m # documents that wait
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 512m
+
+volumes:
+  socket:

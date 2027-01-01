@@ -1,7 +1,8 @@
 """Pages that show whether the data arrives fast enough, and whether the sizes are right."""
 
-from PIL import Image, ImageChops, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFont
 
+from .page import to_raster
 from .protocol import DOTS_PER_MM, HEAD_DOTS, ROWS_PER_MM, SHEET_FOOT_ROWS, Raster
 
 A4_ROWS = round(297 * ROWS_PER_MM) - SHEET_FOOT_ROWS
@@ -16,13 +17,6 @@ def mm(value: float) -> int:
 def row(value: float) -> int:
     """Along the paper."""
     return round(value * ROWS_PER_MM)
-
-
-def to_raster(image: Image.Image) -> Raster:
-    """Centered on the head, like the paper."""
-    page = Image.new("1", (HEAD_DOTS, image.height), 255)
-    page.paste(image.convert("1"), ((HEAD_DOTS - image.width) // 2, 0))
-    return Raster(ImageChops.invert(page).tobytes())
 
 
 def _text(draw: ImageDraw.ImageDraw, x: float, y: float, text: str, size: float) -> None:

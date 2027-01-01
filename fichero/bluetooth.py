@@ -16,7 +16,8 @@ from bleak.exc import BleakDBusError
 from dbus_fast import Variant
 from dbus_fast.service import ServiceInterface, method
 
-from .bluez import BluetoothProblem, call, explained, message_bus, our_host_uid
+from .bluez import SERVICE, BluetoothProblem, explained
+from .message_bus import call, message_bus, our_host_uid
 from .printer import Flow, Lost, Reply
 from .protocol import Fault, PrinterFault
 
@@ -73,12 +74,20 @@ async def _open_serial_port(bus, path: str) -> socket.socket:
         "AutoConnect": Variant("b", False),
     }
     await call(
-        bus, "/org/bluez", "org.bluez.ProfileManager1", "RegisterProfile", "osa{sv}", PROFILE_PATH, SERIAL_PORT, options
+        bus,
+        SERVICE,
+        "/org/bluez",
+        "org.bluez.ProfileManager1",
+        "RegisterProfile",
+        "osa{sv}",
+        PROFILE_PATH,
+        SERIAL_PORT,
+        options,
     )
     for attempt in range(1, CONNECT_ATTEMPTS + 1):
         try:
             async with asyncio.timeout(CONNECT_S):
-                await call(bus, path, "org.bluez.Device1", "ConnectProfile", "s", SERIAL_PORT)
+                await call(bus, SERVICE, path, "org.bluez.Device1", "ConnectProfile", "s", SERIAL_PORT)
                 fd = await serial_port.connections.get()
             connection = socket.socket(fileno=fd)
             connection.setblocking(False)
@@ -93,7 +102,7 @@ async def _open_serial_port(bus, path: str) -> socket.socket:
 
 async def _hang_up(bus, path: str) -> None:
     try:
-        await call(bus, path, "org.bluez.Device1", "Disconnect")
+        await call(bus, SERVICE, path, "org.bluez.Device1", "Disconnect")
     except BleakDBusError as problem:
         log.info("Could not disconnect properly: %s", problem)
 

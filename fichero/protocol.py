@@ -9,8 +9,8 @@ HEAD_DOTS = 1648
 ROW_BYTES = HEAD_DOTS // 8
 DOTS_PER_MM = 8
 
-# The paper moves a bit less than 1/8 mm per row: 25 cm of 8 rows per mm came out 24.6 cm long.
-ROWS_PER_MM = 8 * 250 / 246
+# Measured: the paper moves a bit less than 1/8 mm per row. 2033 rows came out 249 mm long.
+ROWS_PER_MM = 2033 / 249
 
 # Rows left blank at the bottom of a sheet: printing there would spill onto the next one.
 SHEET_FOOT_ROWS = 16

@@ -1,6 +1,6 @@
 import unittest
 
-from fichero.bluez import host_uid
+from fichero.message_bus import host_uid
 
 
 class HostUidTest(unittest.TestCase):

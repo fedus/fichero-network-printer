@@ -1,16 +1,25 @@
-"""Commands to try the connection to the printer."""
+"""The print service, and commands to try the connection to the printer."""
 
 import argparse
 import asyncio
 import logging
+import signal
 import sys
+from pathlib import Path
 
 from . import bluetooth, testpage
 from .printer import Printer
 from .protocol import MAX_DENSITY, Paper, PrinterFault
+from .service import Service
 
 PAPER_WAIT_S = 120
 NEEDED_KB_PER_S = 16  # about 80 rows per second
+
+
+async def serve(path: Path) -> None:
+    # Ends the connection to the printer properly when the container is stopped.
+    asyncio.get_running_loop().add_signal_handler(signal.SIGTERM, asyncio.current_task().cancel)
+    await Service().run(path)
 
 
 async def find() -> None:
@@ -54,6 +63,8 @@ def main() -> int:
     parser = argparse.ArgumentParser(prog="fichero", description=__doc__)
     parser.add_argument("-v", "--verbose", action="store_true", help="show what happens in detail")
     commands = parser.add_subparsers(dest="command", required=True)
+    serve_parser = commands.add_parser("serve", help="print what arrives through a socket")
+    serve_parser.add_argument("socket", type=Path)
     commands.add_parser("find", help="search for the printer")
     commands.add_parser("status", help="connect, and tell whether it can print")
     test_parser = commands.add_parser("test", help="print a test page")
@@ -61,10 +72,12 @@ def main() -> int:
     test_parser.add_argument("--paper", choices=[paper.name.lower() for paper in Paper], default="sheet")
     test_parser.add_argument("--darkness", type=int, choices=range(MAX_DENSITY + 1), default=2)
     options = parser.parse_args()
-    logging.basicConfig(level=logging.INFO if options.verbose else logging.WARNING, format="%(message)s")
+    chatty = options.verbose or options.command == "serve"
+    logging.basicConfig(level=logging.INFO if chatty else logging.WARNING, format="%(message)s")
     if not options.verbose:
         logging.getLogger("bleak").setLevel(logging.ERROR)
     commands_to_run = {
+        "serve": lambda: serve(options.socket),
         "find": find,
         "status": status,
         "test": lambda: test(options.size, Paper[options.paper.upper()], options.darkness),
@@ -74,7 +87,7 @@ def main() -> int:
     except (bluetooth.BluetoothProblem, PrinterFault) as problem:
         print(problem, file=sys.stderr)
         return 1
-    except KeyboardInterrupt:
+    except (KeyboardInterrupt, asyncio.CancelledError):
         return 130
     return 0
 
