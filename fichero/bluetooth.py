@@ -2,11 +2,14 @@
 
 import asyncio
 import logging
+import os
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from bleak import BleakClient, BleakScanner
 from bleak.backends.device import BLEDevice
 from bleak.exc import BleakBluetoothNotAvailableError, BleakDBusError, BleakError
+from dbus_fast.errors import AuthError
 
 from .printer import Flow, Lost, Reply
 from .protocol import Fault, PrinterFault
@@ -30,6 +33,24 @@ DATA = _uuid("ff02")
 FLOW = _uuid("ff03")
 
 
+def host_uid(uid: int, uid_map: str) -> int:
+    """The number of a user outside of this container. It differs from the one inside with rootless Docker."""
+    for line in uid_map.splitlines():
+        inside, outside, count = map(int, line.split())
+        if inside <= uid < inside + count:
+            return outside + uid - inside
+    return uid
+
+
+def _our_host_uid() -> int:
+    return host_uid(os.getuid(), Path("/proc/self/uid_map").read_text())
+
+
+def _introduce_ourselves() -> None:
+    """The message bus checks who we claim to be, and it runs outside of this container."""
+    os.environ.setdefault("BLEAK_DBUS_AUTH_UID", str(_our_host_uid()))
+
+
 class BluetoothProblem(Exception):
     """Printing can't start, with a message that tells the user what to do."""
 
@@ -40,6 +61,12 @@ async def _explain():
         yield
     except BleakBluetoothNotAvailableError as problem:
         raise BluetoothProblem(f"Bluetooth is missing or switched off on this machine ({problem})") from problem
+    except (ConnectionResetError, EOFError, AuthError) as problem:
+        # Happens with users that the host doesn't know, like most of those in rootless containers.
+        hint = ". With rootless Docker, set FICHERO_USER=0:0 in .env" if _our_host_uid() != os.getuid() else ""
+        raise BluetoothProblem(
+            f"The message bus of this machine doesn't accept the user of this container{hint} ({problem})"
+        ) from problem
     except (FileNotFoundError, PermissionError, ConnectionRefusedError) as problem:
         raise BluetoothProblem(
             f"Can't talk to the Bluetooth service of this machine, is it running and is /run/dbus mounted? ({problem})"
@@ -56,6 +83,7 @@ async def _explain():
 
 async def find() -> BLEDevice:
     """Doesn't need pairing. The printer can't be seen while something else is connected to it."""
+    _introduce_ourselves()
     async with _explain():
         device = await BleakScanner.find_device_by_filter(
             lambda device, seen: (seen.local_name or device.name or "").upper().startswith(NAME_PREFIX), timeout=FIND_S

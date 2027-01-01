@@ -26,6 +26,22 @@ docker compose run --rm fichero test --paper roll
 
 `--paper` is `sheet`, `roll` or `tattoo`, and `--darkness` goes from 0 to 4. To see more, write `-v` before `test`.
 
+## Security
+The container runs as `nobody`, without capabilities, without a network, and it can't write to its file system. It only gets the
+message bus of the host (`/run/dbus`), to use the host's Bluetooth service. That is the one thing it could misuse: whoever controls
+the container can also use other Bluetooth devices of this machine, and whatever else the bus offers to ordinary users.
+
+**Rootless Docker** works too. Put this in a file named `.env` next to `compose.yaml`:
+
+```
+FICHERO_USER=0:0
+```
+
+User 0 of a rootless container isn't root, but the user that runs Docker. Other users don't exist on the host, so its message bus
+doesn't talk to them. With normal Docker leave this out, because there 0 is really root.
+
+If it says "This machine doesn't let the container use Bluetooth", see `security_opt` in `compose.yaml`.
+
 ## Development
 - `protocol.py`: the commands of the printer
 - `printer.py`: flow control, waiting and errors

@@ -92,3 +92,11 @@ class BluetoothTest(unittest.IsolatedAsyncioTestCase):
                 await Printer(link).check_ready()
         self.assertEqual(Fault.LOST, raised.exception.fault)
         self.assertTrue(self.device.client.closed)
+
+
+class HostUidTest(unittest.TestCase):
+    def test_translates_the_user(self):
+        self.assertEqual(64610, bluetooth.host_uid(64610, "         0          0 4294967295\n"))
+        rootless = "         0       1000          1\n         1     100000      65536\n"
+        self.assertEqual(1000, bluetooth.host_uid(0, rootless))
+        self.assertEqual(164609, bluetooth.host_uid(64610, rootless))
