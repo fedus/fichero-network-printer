@@ -41,7 +41,9 @@ async def test(paper: Paper, density: int) -> None:
     speed = size / transfer.seconds
     print(f"  {size:.0f} KB in {transfer.seconds:.1f} s = {speed:.1f} KB/s")
     print(f"  {transfer.packets} packets of up to {transfer.packet_size} bytes")
-    print(f"  waited {transfer.waited:.1f} s for the printer to accept more, longest pause {transfer.longest_pause:.2f} s")
+    print(
+        f"  waited {transfer.waited:.1f} s for the printer to accept more, longest pause {transfer.longest_pause:.2f} s"
+    )
     if speed < NEEDED_KB_PER_S:
         print(f'  The printer needs about {NEEDED_KB_PER_S} KB/s. See "White lines" in README.md')
 
