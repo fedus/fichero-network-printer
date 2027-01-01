@@ -2,7 +2,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from bleak.exc import BleakError
+from bleak.exc import BleakDBusError, BleakError
 
 from fichero import bluetooth
 from fichero.printer import Printer
@@ -15,6 +15,7 @@ class FakeClient:
     """Stands in for the Bluetooth library, with a fake printer behind it."""
 
     failures = 0
+    failure = BleakError("failed")
     broken = False
 
     def __init__(self, device, disconnected_callback, timeout):
@@ -31,7 +32,7 @@ class FakeClient:
         if FakeClient.failures:
             FakeClient.failures -= 1
             self.disconnected_callback(self)
-            raise BleakError("failed")
+            raise FakeClient.failure
 
     async def start_notify(self, uuid, callback):
         self.notify[uuid] = callback
@@ -57,7 +58,9 @@ class FakeClient:
 class BluetoothTest(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         FakeClient.failures = 0
+        FakeClient.failure = BleakError("failed")
         FakeClient.broken = False
+        self.prefers_low_energy = True
         self.fake = FakePrinter()
         self.device = SimpleNamespace(name="FICHERO_6181_0000", address="", fake=self.fake)
 
@@ -65,7 +68,14 @@ class BluetoothTest(unittest.IsolatedAsyncioTestCase):
             seen = SimpleNamespace(local_name=self.device.name)
             return self.device if accept(self.device, seen) else None
 
-        for name, value in (("BleakClient", FakeClient), ("BleakScanner", SimpleNamespace(find_device_by_filter=find))):
+        async def prefer_low_energy(_):
+            return self.prefers_low_energy
+
+        for name, value in (
+            ("BleakClient", FakeClient),
+            ("BleakScanner", SimpleNamespace(find_device_by_filter=find)),
+            ("_prefer_low_energy", prefer_low_energy),
+        ):
             patcher = patch.object(bluetooth, name, value)
             patcher.start()
             self.addCleanup(patcher.stop)
@@ -79,6 +89,17 @@ class BluetoothTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([sent.bits], self.fake.images)
         self.assertEqual(100, self.fake.largest_packet)
         self.assertTrue(self.device.client.closed)
+
+    async def test_explains_when_the_machine_insists_on_classic(self):
+        for failure in (
+            BleakDBusError("org.bluez.Error.BREDR.ProfileUnavailable", ["No more profiles to connect to"]),
+            BleakDBusError("org.bluez.Error.NotAvailable", ["br-connection-profile-unavailable"]),
+        ):
+            FakeClient.failures, FakeClient.failure, self.prefers_low_energy = 3, failure, False
+            with self.assertRaisesRegex(bluetooth.BluetoothProblem, "Low Energy"):
+                async with bluetooth.connect():
+                    pass
+            self.assertEqual(2, FakeClient.failures)
 
     async def test_other_devices_are_ignored(self):
         self.device.name = "QL-820NWB"

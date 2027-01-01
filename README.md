@@ -9,6 +9,22 @@ anything on them.
 - A Linux machine with Docker and Bluetooth, a few metres from the printer. Docker Desktop on Windows or Mac can't use Bluetooth.
 - Its Bluetooth service has to be running. This should list a controller: `bluetoothctl list`
 
+## Once on the host
+The printer speaks both Bluetooth Classic and Low Energy. We need Low Energy, but Linux chooses Classic, and only lets us change
+that for the printer when the experimental features of its Bluetooth service are on (BlueZ 5.80 or newer, see
+`bluetoothctl --version`):
+
+```bash
+sudo sed -i 's/^#\?[[:space:]]*Experimental[[:space:]]*=.*/Experimental = true/' /etc/bluetooth/main.conf
+```
+
+```bash
+sudo systemctl restart bluetooth
+```
+
+With an older version, set `ControllerMode = le` in the same file instead. Then this machine can't use Bluetooth Classic at all
+anymore, which many speakers, headsets and keyboards need.
+
 ## Try it
 Switch the printer on, and close the apps that use it: it takes one connection at a time. It doesn't need to be paired.
 

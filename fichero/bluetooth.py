@@ -9,6 +9,9 @@ from pathlib import Path
 from bleak import BleakClient, BleakScanner
 from bleak.backends.device import BLEDevice
 from bleak.exc import BleakBluetoothNotAvailableError, BleakDBusError, BleakError
+from dbus_fast import BusType, Message, MessageType, Variant
+from dbus_fast.aio import MessageBus
+from dbus_fast.auth import AuthExternal
 from dbus_fast.errors import AuthError
 
 from .printer import Flow, Lost, Reply
@@ -81,6 +84,37 @@ async def _explain():
         raise BluetoothProblem(f"Bluetooth problem: {problem}") from problem
 
 
+async def _prefer_low_energy(device: BLEDevice) -> bool:
+    """
+    The printer also speaks Bluetooth Classic, and then BlueZ doesn't use Low Energy unless told to.
+    It can only be told since version 5.80, and with its experimental features switched on.
+    """
+    bus = await MessageBus(bus_type=BusType.SYSTEM, auth=AuthExternal(uid=_our_host_uid())).connect()
+    try:
+        reply = await bus.call(
+            Message(
+                destination="org.bluez",
+                path=device.details["path"],
+                interface="org.freedesktop.DBus.Properties",
+                member="Set",
+                signature="ssv",
+                body=["org.bluez.Device1", "PreferredBearer", Variant("s", "le")],
+            )
+        )
+    finally:
+        bus.disconnect()
+    if reply.message_type == MessageType.ERROR:
+        log.info("Could not choose Bluetooth Low Energy: %s", reply.body)
+        return False
+    return True
+
+
+def _used_classic(problem: Exception) -> bool:
+    return isinstance(problem, BleakDBusError) and (
+        ".BREDR." in problem.dbus_error or "br-connection" in (problem.dbus_error_details or "")
+    )
+
+
 async def find() -> BLEDevice:
     """Doesn't need pairing. The printer can't be seen while something else is connected to it."""
     _introduce_ourselves()
@@ -103,11 +137,17 @@ class BluetoothLink:
 
     async def open(self, device: BLEDevice) -> None:
         client = BleakClient(device, disconnected_callback=lambda _: self.events.put_nowait(Lost()), timeout=CONNECT_S)
+        prefers_low_energy = await _prefer_low_energy(device)
         for attempt in range(1, CONNECT_ATTEMPTS + 1):
             try:
                 await client.connect()
                 break
             except (BleakError, TimeoutError) as problem:
+                if _used_classic(problem) and not prefers_low_energy:
+                    raise BluetoothProblem(
+                        "This machine uses Bluetooth Classic for the printer, but it needs Low Energy. "
+                        'See "Once on the host" in README.md'
+                    ) from problem
                 log.warning("Connection attempt %d failed: %s", attempt, problem or "no answer")
                 if attempt == CONNECT_ATTEMPTS:
                     raise BluetoothProblem("Could not connect to the printer") from problem
