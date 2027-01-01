@@ -21,10 +21,9 @@ from fichero.protocol import (
 class FakePrinter:
     """Behaves like the 6181 described in fichero-desktop's README: reads commands and images from a byte stream."""
 
-    def __init__(self, packet=200, max_packet=244, window=4):
+    def __init__(self, max_packet=200, window=4):
         self.events = asyncio.Queue()
         self.max_packet = max_packet
-        self.packet = packet
         self.log = []
         self.images = []
         self.status = 0
@@ -35,14 +34,14 @@ class FakePrinter:
         self.credits = window
         self.received = 0
         self.buffer = b""
-        self.events.put_nowait(Flow(bytes([1, window, 2, packet & 0xFF, packet >> 8])))
+        self.events.put_nowait(Flow(window))
 
     def answer(self, *values):
         self.events.put_nowait(Reply(bytes(values)))
 
     async def send(self, packet):
         assert self.credits > 0, "Packet sent without a credit"
-        assert len(packet) <= min(self.packet, self.max_packet), "Packet too large"
+        assert len(packet) <= self.max_packet, "Packet too large"
         self.largest_packet = max(self.largest_packet, len(packet))
         self.credits -= 1
         self.received += len(packet)
@@ -58,7 +57,7 @@ class FakePrinter:
                 self.fault_when_stalled = None
             return
         self.credits += 1
-        self.events.put_nowait(Flow(b"\x01\x01"))
+        self.events.put_nowait(Flow(1))
 
     def take(self, n):
         head, self.buffer = self.buffer[:n], self.buffer[n:]
@@ -120,7 +119,6 @@ class PrinterTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([sent.bits], fake.images)
         self.assertEqual(len(sent.bits) + 8, printer.transfer.size)
         self.assertGreater(printer.transfer.seconds, 0)
-        self.assertGreaterEqual(printer.transfer.packets * printer.transfer.packet_size, printer.transfer.size)
         self.assertLessEqual(printer.transfer.waited, printer.transfer.seconds)
 
     async def test_roll_uses_its_own_order(self):
@@ -151,7 +149,7 @@ class PrinterTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([each.bits for each in pages], fake.images)
 
     async def test_packets_fit_the_connection(self):
-        fake = FakePrinter(packet=200, max_packet=20)
+        fake = FakePrinter(max_packet=20)
         await Printer(fake).print_page(page(30), Paper.SHEET, 2)
         self.assertEqual(20, fake.largest_packet)
         self.assertEqual(1, len(fake.images))

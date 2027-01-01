@@ -26,9 +26,9 @@ class Reply:
 
 @dataclass
 class Flow:
-    """How much may be sent."""
+    """The connection accepts this many more packets."""
 
-    data: bytes
+    packets: int
 
 
 class Lost:
@@ -50,8 +50,6 @@ class Transfer:
     size: int = 0
     seconds: float = 0
     longest_pause: float = 0
-    packets: int = 0
-    packet_size: int = 0
     waited: float = 0  # for the printer to accept more
 
 
@@ -65,7 +63,6 @@ class Printer:
     def __init__(self, link: Link):
         self._link = link
         self._credits = 0
-        self._packet = 185
         self._landed = False
         self._lost = False
         self._fault: Fault | None = None
@@ -73,7 +70,6 @@ class Printer:
         self._last_sent = 0.0
         self._longest_pause = 0.0
         self._waited = 0.0
-        self._packets = 0
         self.transfer = Transfer()
 
         # How long to wait for paper, for the cover to be closed or for the head to cool down, instead of failing.
@@ -138,7 +134,6 @@ class Printer:
         self._landed = False
         start = self._last_sent = time.monotonic()
         self._longest_pause = self._waited = 0.0
-        self._packets = 0
         cancelled = False
         sent = 0
         while sent < len(data):
@@ -146,15 +141,13 @@ class Printer:
             if not cancelled and sent > protocol.IMAGE_HEADER_BYTES and is_cancelled():
                 cancelled = True
                 data[sent:] = bytes(len(data) - sent)
-            end = min(sent + self._packet * 7, len(data))
+            end = min(sent + self._link.max_packet * 7, len(data))
             await self._send(bytes(data[sent:end]), DATA_S)
             sent = end
         self.transfer = Transfer(
             len(data),
             time.monotonic() - start,
             self._longest_pause,
-            self._packets,
-            min(self._packet, self._link.max_packet),
             self._waited,
         )
         if paper == Paper.SHEET:
@@ -222,7 +215,7 @@ class Printer:
         return self._replies.popleft()
 
     async def _send(self, data: bytes, patience: float = COMMAND_S) -> None:
-        """One credit pays for one packet. Sending without a credit makes the printer drop data without a word."""
+        """One credit pays for one packet."""
         sent = 0
         while sent < len(data):
             start = time.monotonic()
@@ -236,9 +229,8 @@ class Printer:
                     raise PrinterFault(self._fault or Fault.SILENT)
                 await self._pump(0.25)
             self._waited += time.monotonic() - start
-            end = min(sent + min(self._packet, self._link.max_packet), len(data))
+            end = min(sent + self._link.max_packet, len(data))
             self._credits -= 1
-            self._packets += 1
             await self._link.send(data[sent:end])
             now = time.monotonic()
             self._longest_pause = max(self._longest_pause, now - self._last_sent)
@@ -257,8 +249,8 @@ class Printer:
         except (TimeoutError, asyncio.QueueEmpty):
             return False
         match event:
-            case Flow(data):
-                self._grant(data)
+            case Flow(packets):
+                self._credits += packets
             case Reply(data) if len(data) == 2 and data[0] == 0xFE:
                 self._landed = True
             case Reply(data):
@@ -268,16 +260,3 @@ class Printer:
                 self._lost = True
                 raise PrinterFault(Fault.LOST)
         return True
-
-    def _grant(self, data: bytes) -> None:
-        """ "01 n" grants n packets, "02 lo hi" sets their largest size."""
-        i = 0
-        while i < len(data):
-            if data[i] == 1 and i + 1 < len(data):
-                self._credits += data[i + 1]
-                i += 2
-            elif data[i] == 2 and i + 2 < len(data):
-                self._packet = max(20, int.from_bytes(data[i + 1 : i + 3], "little"))
-                i += 3
-            else:
-                return
