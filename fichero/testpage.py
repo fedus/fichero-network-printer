@@ -1,11 +1,11 @@
-"""An A4 page that shows whether the data arrives fast enough, and whether the sizes are right."""
+"""Pages that show whether the data arrives fast enough, and whether the sizes are right."""
 
 from PIL import Image, ImageChops, ImageDraw, ImageFont
 
 from .protocol import DOTS_PER_MM, HEAD_DOTS, ROWS_PER_MM, SHEET_FOOT_ROWS, Raster
 
-ROWS = round(297 * ROWS_PER_MM) - SHEET_FOOT_ROWS
-RULER_MM = 250
+A4_ROWS = round(297 * ROWS_PER_MM) - SHEET_FOOT_ROWS
+SHORT_ROWS = round(60 * ROWS_PER_MM)
 
 
 def mm(value: float) -> int:
@@ -29,19 +29,38 @@ def _text(draw: ImageDraw.ImageDraw, x: float, y: float, text: str, size: float)
     draw.text((mm(x), row(y)), text, fill=0, font=ImageFont.load_default(mm(size)))
 
 
-def draw_page() -> Image.Image:
-    page = Image.new("L", (HEAD_DOTS, ROWS), 255)
+def _blank(rows: int, ruler_from: float, ruler_mm: int) -> tuple[Image.Image, ImageDraw.ImageDraw]:
+    """A page with a frame, and a ruler along the left side."""
+    page = Image.new("L", (HEAD_DOTS, rows), 255)
     draw = ImageDraw.Draw(page)
     draw.fontmode = "1"  # plain black and white letters
-    draw.rectangle((0, 0, HEAD_DOTS - 1, ROWS - 1), outline=0, width=3)
-
-    # Ruler along the side
-    for i in range(RULER_MM + 1):
+    draw.rectangle((0, 0, HEAD_DOTS - 1, rows - 1), outline=0, width=3)
+    for i in range(ruler_mm + 1):
         length = 8 if i % 10 == 0 else 5 if i % 5 == 0 else 3
-        draw.line((mm(3), row(20 + i), mm(3 + length), row(20 + i)), fill=0, width=2)
+        draw.line((mm(3), row(ruler_from + i), mm(3 + length), row(ruler_from + i)), fill=0, width=2)
         if i % 10 == 0:
-            _text(draw, 12, 18.4 + i, str(i // 10), 3)
+            _text(draw, 12, ruler_from - 1.6 + i, str(i // 10), 3)
+    return page, draw
 
+
+def _gradient(page: Image.Image, top: float, height: float) -> None:
+    gradient = Image.linear_gradient("L").rotate(90).resize((mm(170), row(height)))
+    page.paste(gradient, (mm(25), row(top)))
+
+
+def draw_short_page() -> Image.Image:
+    """Shows whether printing works, but not whether the data is fast enough: it fits the printer's memory."""
+    page, draw = _blank(SHORT_ROWS, 5, 50)
+    _text(draw, 25, 5, "Fichero network printer: short test page", 6)
+    _text(draw, 25, 14, "Ruler from 0 to 5: 50 mm. Black block: 170 mm wide. The frame is complete.", 4)
+    draw.rectangle((mm(25), row(22), mm(195), row(34)), fill=0)
+    _gradient(page, 38, 10)
+    _text(draw, 25, 51, "The quick brown fox jumps over the lazy dog 0123456789 (3 mm)", 3)
+    return page
+
+
+def draw_a4_page() -> Image.Image:
+    page, draw = _blank(A4_ROWS, 20, 250)
     _text(draw, 25, 8, "Fichero network printer: test page", 8)
     _text(draw, 25, 21, "1. The black block: no white or repeated stripes. A bit paler at the top is normal.", 4)
     _text(draw, 25, 27, "2. The slanted lines have to be straight, without steps.", 4)
@@ -50,8 +69,7 @@ def draw_page() -> Image.Image:
 
     draw.rectangle((mm(25), row(50), mm(195), row(90)), fill=0)
 
-    gradient = Image.linear_gradient("L").rotate(90).resize((mm(170), row(25)))
-    page.paste(gradient, (mm(25), row(95)))
+    _gradient(page, 95, 25)
 
     # Fine lines, 1 to 6 dots
     x = mm(25)
@@ -70,5 +88,9 @@ def draw_page() -> Image.Image:
     return page
 
 
-def test_page() -> Raster:
-    return to_raster(draw_page())
+def short_page() -> Raster:
+    return to_raster(draw_short_page())
+
+
+def a4_page() -> Raster:
+    return to_raster(draw_a4_page())

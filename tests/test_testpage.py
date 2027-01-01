@@ -3,7 +3,7 @@ import unittest
 from PIL import Image
 
 from fichero.protocol import HEAD_DOTS, ROW_BYTES
-from fichero.testpage import ROWS, test_page, to_raster
+from fichero.testpage import A4_ROWS, SHORT_ROWS, a4_page, short_page, to_raster
 
 
 class TestPageTest(unittest.TestCase):
@@ -20,5 +20,6 @@ class TestPageTest(unittest.TestCase):
         image.putpixel((10, 0), 0)
         self.assertEqual(bytes([0x80]) + bytes(ROW_BYTES - 1), to_raster(image).bits)
 
-    def test_page_fits_a_sheet(self):
-        self.assertEqual(ROWS, test_page().rows)
+    def test_sizes(self):
+        self.assertEqual(A4_ROWS, a4_page().rows)
+        self.assertEqual(SHORT_ROWS, short_page().rows)

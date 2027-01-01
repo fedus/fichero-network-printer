@@ -24,6 +24,8 @@ docker compose run --rm fichero find
 docker compose run --rm fichero test --paper roll
 ```
 
+This prints 6 cm. To see whether the data arrives fast enough, print a whole page with `--size a4`.
+
 `--paper` is `sheet`, `roll` or `tattoo`, and `--darkness` goes from 0 to 4. To see more, write `-v` before `test`.
 
 ## Security

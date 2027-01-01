@@ -24,8 +24,8 @@ async def status() -> None:
     print("The printer is ready")
 
 
-async def test(paper: Paper, density: int) -> None:
-    page = testpage.test_page()
+async def test(size: str, paper: Paper, density: int) -> None:
+    page = testpage.a4_page() if size == "a4" else testpage.short_page()
     print("Searching for the printer...")
     async with bluetooth.connect() as link:
         printer = Printer(link)
@@ -36,10 +36,13 @@ async def test(paper: Paper, density: int) -> None:
         transfer = printer.transfer
         if paper != Paper.SHEET:
             await printer.feed_roll_end(page, paper, density)
+    if size != "a4":
+        print("Done")
+        return
     print("Done. Please pass on these numbers, and how the page looks:")
-    size = transfer.size / 1000
-    speed = size / transfer.seconds
-    print(f"  {size:.0f} KB in {transfer.seconds:.1f} s = {speed:.1f} KB/s")
+    kilobytes = transfer.size / 1000
+    speed = kilobytes / transfer.seconds
+    print(f"  {kilobytes:.0f} KB in {transfer.seconds:.1f} s = {speed:.1f} KB/s")
     print(
         f"  waited {transfer.waited:.1f} s for the printer to accept more, longest pause {transfer.longest_pause:.2f} s"
     )
@@ -53,7 +56,8 @@ def main() -> int:
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("find", help="search for the printer")
     commands.add_parser("status", help="connect, and tell whether it can print")
-    test_parser = commands.add_parser("test", help="print an A4 test page")
+    test_parser = commands.add_parser("test", help="print a test page")
+    test_parser.add_argument("--size", choices=["short", "a4"], default="short", help="only a4 shows the speed")
     test_parser.add_argument("--paper", choices=[paper.name.lower() for paper in Paper], default="sheet")
     test_parser.add_argument("--darkness", type=int, choices=range(MAX_DENSITY + 1), default=2)
     options = parser.parse_args()
@@ -63,7 +67,7 @@ def main() -> int:
     commands_to_run = {
         "find": find,
         "status": status,
-        "test": lambda: test(Paper[options.paper.upper()], options.darkness),
+        "test": lambda: test(options.size, Paper[options.paper.upper()], options.darkness),
     }
     try:
         asyncio.run(commands_to_run[options.command]())
