@@ -42,6 +42,19 @@ docker compose run --rm fichero test --paper roll
 
 `--paper` is `sheet`, `roll` or `tattoo`, and `--darkness` goes from 0 to 4. To see more, write `-v` before `test`.
 
+## White lines
+White lines across dark areas mean that the data arrives too slowly. The printer takes a few packets, and then the next ones have to
+wait until it accepts more. Linux talks to it only every 30 to 50 ms, while phones do so every 11 to 15 ms when they're in a hurry.
+To get the same on Linux, set these in the `[LE]` section of `/etc/bluetooth/main.conf`, and restart Bluetooth. The unit is 1.25 ms.
+It counts for all Low Energy devices that this machine connects to:
+
+```
+MinConnectionInterval=9
+MaxConnectionInterval=12
+```
+
+A Bluetooth adapter that other programs use a lot also slows it down. Then a USB stick just for the printer helps.
+
 ## Security
 The container runs as `nobody`, without capabilities, without a network, and it can't write to its file system. It only gets the
 message bus of the host (`/run/dbus`), to use the host's Bluetooth service. That is the one thing it could misuse: whoever controls

@@ -10,6 +10,7 @@ from .printer import Printer
 from .protocol import MAX_DENSITY, Paper, PrinterFault
 
 PAPER_WAIT_S = 120
+NEEDED_KB_PER_S = 16  # about 80 rows per second
 
 
 async def find() -> None:
@@ -32,13 +33,17 @@ async def test(paper: Paper, density: int) -> None:
         printer.on_waiting = lambda fault: print(f"{fault.value}. Waiting..." if fault else "Going on")
         print("Printing...")
         await printer.print_page(page, paper, density)
-        transfer, packet = printer.transfer, link.max_packet
+        transfer = printer.transfer
         if paper != Paper.SHEET:
             await printer.feed_roll_end(page, paper, density)
     print("Done. Please pass on these numbers, and how the page looks:")
     size = transfer.size / 1000
-    print(f"  {size:.0f} KB in {transfer.seconds:.1f} s = {size / transfer.seconds:.1f} KB/s")
-    print(f"  longest pause {transfer.longest_pause * 1000:.0f} ms, {packet} bytes per packet")
+    speed = size / transfer.seconds
+    print(f"  {size:.0f} KB in {transfer.seconds:.1f} s = {speed:.1f} KB/s")
+    print(f"  {transfer.packets} packets of up to {transfer.packet_size} bytes")
+    print(f"  waited {transfer.waited:.1f} s for the printer to accept more, longest pause {transfer.longest_pause:.2f} s")
+    if speed < NEEDED_KB_PER_S:
+        print(f'  The printer needs about {NEEDED_KB_PER_S} KB/s. See "White lines" in README.md')
 
 
 def main() -> int:

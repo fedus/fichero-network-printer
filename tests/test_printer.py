@@ -120,6 +120,8 @@ class PrinterTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([sent.bits], fake.images)
         self.assertEqual(len(sent.bits) + 8, printer.transfer.size)
         self.assertGreater(printer.transfer.seconds, 0)
+        self.assertGreaterEqual(printer.transfer.packets * printer.transfer.packet_size, printer.transfer.size)
+        self.assertLessEqual(printer.transfer.waited, printer.transfer.seconds)
 
     async def test_roll_uses_its_own_order(self):
         fake = FakePrinter()

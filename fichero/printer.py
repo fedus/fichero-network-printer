@@ -50,6 +50,9 @@ class Transfer:
     size: int = 0
     seconds: float = 0
     longest_pause: float = 0
+    packets: int = 0
+    packet_size: int = 0
+    waited: float = 0  # for the printer to accept more
 
 
 def never() -> bool:
@@ -69,6 +72,8 @@ class Printer:
         self._replies: deque[bytes] = deque()
         self._last_sent = 0.0
         self._longest_pause = 0.0
+        self._waited = 0.0
+        self._packets = 0
         self.transfer = Transfer()
 
         # How long to wait for paper, for the cover to be closed or for the head to cool down, instead of failing.
@@ -132,7 +137,8 @@ class Printer:
         self._replies.clear()
         self._landed = False
         start = self._last_sent = time.monotonic()
-        self._longest_pause = 0.0
+        self._longest_pause = self._waited = 0.0
+        self._packets = 0
         cancelled = False
         sent = 0
         while sent < len(data):
@@ -143,7 +149,14 @@ class Printer:
             end = min(sent + self._packet * 7, len(data))
             await self._send(bytes(data[sent:end]), DATA_S)
             sent = end
-        self.transfer = Transfer(len(data), time.monotonic() - start, self._longest_pause)
+        self.transfer = Transfer(
+            len(data),
+            time.monotonic() - start,
+            self._longest_pause,
+            self._packets,
+            min(self._packet, self._link.max_packet),
+            self._waited,
+        )
         if paper == Paper.SHEET:
             await self._send(protocol.NEXT_SHEET)
         self._replies.clear()
@@ -222,8 +235,10 @@ class Printer:
                 if waited >= patience:
                     raise PrinterFault(self._fault or Fault.SILENT)
                 await self._pump(0.25)
+            self._waited += time.monotonic() - start
             end = min(sent + min(self._packet, self._link.max_packet), len(data))
             self._credits -= 1
+            self._packets += 1
             await self._link.send(data[sent:end])
             now = time.monotonic()
             self._longest_pause = max(self._longest_pause, now - self._last_sent)
