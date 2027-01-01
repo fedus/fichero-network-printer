@@ -1,0 +1,12 @@
+services:
+  fichero:
+    build: .
+    image: fichero-network-printer
+    environment:
+      DBUS_SYSTEM_BUS_ADDRESS: unix:path=/run/dbus/system_bus_socket
+    volumes:
+      # Gives access to the Bluetooth service of the host
+      - /run/dbus:/run/dbus:ro
+    security_opt:
+      # Ubuntu and others would block that access
+      - apparmor=unconfined

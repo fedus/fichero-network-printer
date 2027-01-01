@@ -1,0 +1,73 @@
+"""Commands to try the connection to the printer."""
+
+import argparse
+import asyncio
+import logging
+import sys
+
+from . import bluetooth, testpage
+from .printer import Printer
+from .protocol import MAX_DENSITY, Paper, PrinterFault
+
+PAPER_WAIT_S = 120
+
+
+async def find() -> None:
+    device = await bluetooth.find()
+    print(f"Found {device.name} ({device.address})")
+
+
+async def status() -> None:
+    async with bluetooth.connect() as link:
+        await Printer(link).check_ready()
+    print("The printer is ready")
+
+
+async def test(paper: Paper, density: int) -> None:
+    page = testpage.test_page()
+    print("Searching for the printer...")
+    async with bluetooth.connect() as link:
+        printer = Printer(link)
+        printer.paper_wait = PAPER_WAIT_S
+        printer.on_waiting = lambda fault: print(f"{fault.value}. Waiting..." if fault else "Going on")
+        print("Printing...")
+        await printer.print_page(page, paper, density)
+        transfer, packet = printer.transfer, link.max_packet
+        if paper != Paper.SHEET:
+            await printer.feed_roll_end(page, paper, density)
+    print("Done. Please pass on these numbers, and how the page looks:")
+    size = transfer.size / 1000
+    print(f"  {size:.0f} KB in {transfer.seconds:.1f} s = {size / transfer.seconds:.1f} KB/s")
+    print(f"  longest pause {transfer.longest_pause * 1000:.0f} ms, {packet} bytes per packet")
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(prog="fichero", description=__doc__)
+    parser.add_argument("-v", "--verbose", action="store_true", help="show what happens in detail")
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("find", help="search for the printer")
+    commands.add_parser("status", help="connect, and tell whether it can print")
+    test_parser = commands.add_parser("test", help="print an A4 test page")
+    test_parser.add_argument("--paper", choices=[paper.name.lower() for paper in Paper], default="sheet")
+    test_parser.add_argument("--darkness", type=int, choices=range(MAX_DENSITY + 1), default=2)
+    options = parser.parse_args()
+    logging.basicConfig(level=logging.INFO if options.verbose else logging.WARNING, format="%(message)s")
+    if not options.verbose:
+        logging.getLogger("bleak").setLevel(logging.ERROR)
+    commands_to_run = {
+        "find": find,
+        "status": status,
+        "test": lambda: test(Paper[options.paper.upper()], options.darkness),
+    }
+    try:
+        asyncio.run(commands_to_run[options.command]())
+    except (bluetooth.BluetoothProblem, PrinterFault) as problem:
+        print(problem, file=sys.stderr)
+        return 1
+    except KeyboardInterrupt:
+        return 130
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
